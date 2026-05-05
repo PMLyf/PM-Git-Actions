@@ -30,6 +30,8 @@ jobs:
               '## validation plan',
             ];
 
+            // Section checks enforce a predictable PR contract so reviewers can
+            // quickly find intent, implementation detail, and verification steps.
             for (const section of requiredSections) {
               if (!bodyLower.includes(section)) {
                 failures.push(`Missing required PR body section: ${section}`);
@@ -54,10 +56,15 @@ jobs:
 
             function isSubstantiveCommit(headline) {
               const value = headline.toLowerCase();
+              // Merge/revert messages are mechanical and would add noise to
+              // token matching, so we only score substantive commit subjects.
               return !(value.startsWith('merge ') || value.startsWith('revert '));
             }
 
             function extractTokens(headline) {
+              // Reduce each commit subject to a few meaningful keywords that the
+              // PR body should mention. This catches vague bodies without forcing
+              // exact text duplication.
               return [...new Set(
                 headline
                   .replace(/\[[^\]]+\]/g, ' ')
@@ -106,6 +113,8 @@ jobs:
               }
 
               const matchedTokens = tokens.filter(token => bodyLower.includes(token));
+              // Longer subjects should contribute more than one keyword mention
+              // in the body to reduce accidental single-word matches.
               const requiredMatches = tokens.length >= 3 ? 2 : 1;
 
               if (matchedTokens.length < requiredMatches) {

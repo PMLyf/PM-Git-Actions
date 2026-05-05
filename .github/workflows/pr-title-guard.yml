@@ -14,6 +14,8 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
+          # We enforce a bracketed prefix because it is easy to scan in PR lists
+          # and keeps downstream automation (release notes, triage, metrics) stable.
           # Accept either:
           # [category][scope] description
           # [category] description
