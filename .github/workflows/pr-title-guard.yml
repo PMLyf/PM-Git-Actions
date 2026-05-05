@@ -1,0 +1,32 @@
+name: PR Title Guard
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  validate-pr-title:
+    name: Validate PR title format
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check title format
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+          # Accept either:
+          # [category][scope] description
+          # [category] description
+          PATTERN='^\[(feat|fix|build|test|docs|ci|refactor|chore)\](\[[a-z][a-z0-9:_-]*\])? .+'
+
+          echo "PR title: ${PR_TITLE}"
+          if echo "${PR_TITLE}" | grep -qiE "${PATTERN}"; then
+            echo "PR title format is valid."
+            exit 0
+          fi
+
+          echo "::error::Invalid PR title format."
+          echo "Expected: [category][scope] description"
+          echo "      or: [category] description"
+          echo "Example: [feat][payments] add refund endpoint tests"
+          exit 1

@@ -1,0 +1,123 @@
+name: PR Body Sanity Guard
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+jobs:
+  validate-pr-body:
+    name: Validate PR body quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+
+    steps:
+      - name: Validate body and alignment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const owner = context.repo.owner;
+            const repo = context.repo.repo;
+            const pullNumber = context.payload.pull_request.number;
+            const body = context.payload.pull_request.body || '';
+            const bodyLower = body.toLowerCase();
+            const failures = [];
+
+            const requiredSections = [
+              '## summary',
+              '## changes',
+              '## validation plan',
+            ];
+
+            for (const section of requiredSections) {
+              if (!bodyLower.includes(section)) {
+                failures.push(`Missing required PR body section: ${section}`);
+              }
+            }
+
+            if (!body.trim()) {
+              failures.push('PR body is empty.');
+            }
+
+            if (body.includes('\u0000')) {
+              failures.push('PR body contains NUL characters (likely encoding corruption).');
+            }
+
+            const stopWords = new Set([
+              'task', 'tasks', 'with', 'from', 'into', 'after', 'before',
+              'this', 'that', 'these', 'those', 'update', 'updates', 'add', 'added',
+              'remove', 'removed', 'fix', 'fixed', 'build', 'test', 'tests',
+              'ci', 'docs', 'doc', 'pr', 'pull', 'request', 'requests',
+              'changes', 'change', 'workflow', 'workflows', 'merge', 'merged'
+            ]);
+
+            function isSubstantiveCommit(headline) {
+              const value = headline.toLowerCase();
+              return !(value.startsWith('merge ') || value.startsWith('revert '));
+            }
+
+            function extractTokens(headline) {
+              return [...new Set(
+                headline
+                  .replace(/\[[^\]]+\]/g, ' ')
+                  .replace(/\([^)]*\)/g, ' ')
+                  .replace(/[^a-zA-Z0-9]+/g, ' ')
+                  .toLowerCase()
+                  .split(/\s+/)
+                  .filter(token => token.length >= 4 && !stopWords.has(token) && !/^\d+$/.test(token))
+              )].slice(0, 6);
+            }
+
+            const commits = await github.paginate(github.rest.pulls.listCommits, {
+              owner,
+              repo,
+              pull_number: pullNumber,
+              per_page: 100,
+            });
+
+            const changedFiles = await github.paginate(github.rest.pulls.listFiles, {
+              owner,
+              repo,
+              pull_number: pullNumber,
+              per_page: 100,
+            });
+
+            const changedPaths = changedFiles.map(file => file.filename);
+
+            // Require that the "Changes" section references at least one changed top-level path.
+            const topLevelPaths = [...new Set(changedPaths.map(path => path.split('/')[0]).filter(Boolean))];
+            const mentionsTopPath = topLevelPaths.some(path => bodyLower.includes(path.toLowerCase()));
+            if (!mentionsTopPath && topLevelPaths.length > 0) {
+              failures.push(
+                `PR body should mention at least one changed area in ## Changes (for example: ${topLevelPaths.slice(0, 5).join(', ')}).`
+              );
+            }
+
+            for (const commit of commits) {
+              const headline = commit.commit.message.split('\n')[0];
+              if (!isSubstantiveCommit(headline)) {
+                continue;
+              }
+
+              const tokens = extractTokens(headline);
+              if (tokens.length === 0) {
+                continue;
+              }
+
+              const matchedTokens = tokens.filter(token => bodyLower.includes(token));
+              const requiredMatches = tokens.length >= 3 ? 2 : 1;
+
+              if (matchedTokens.length < requiredMatches) {
+                failures.push(
+                  `PR body does not appear to describe substantive commit '${headline}'. ` +
+                  `Expected at least ${requiredMatches} keyword match(es) from: ${tokens.join(', ')}`
+                );
+              }
+            }
+
+            if (failures.length > 0) {
+              core.setFailed(failures.join('\n'));
+            } else {
+              core.info('PR body sanity check passed.');
+            }
