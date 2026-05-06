@@ -20,13 +20,48 @@ These are designed to be copied into another repository and customized.
 
 ## Quick use
 
-Copy the files into your repository under `.github/workflows/`.
+1. Copy the three workflow files into your repo under `.github/workflows/`.
+2. Copy `.github/PULL_REQUEST_TEMPLATE.md` — this pre-fills new PRs with the required sections.
+3. Adjust the customization points described below.
 
-Then customize:
+## Customization
 
-- allowed PR title format in `pr-title-guard.yml`
-- required PR body sections in `pr-body-sanity-guard.yml`
-- allowed commit message pattern in `commit-message-guard.yml`
+### Change the allowed categories
+
+All three workflows share the same category list. Find the line:
+
+```
+PATTERN='^\[(feat|fix|build|test|docs|ci|refactor|chore)\]...
+```
+
+Edit the `feat|fix|...` alternation to match whatever category vocabulary your team uses.
+
+### Change required PR body sections
+
+In `pr-body-sanity-guard.yml`, find the `requiredSections` array and add, remove, or rename entries:
+
+```js
+const requiredSections = [
+  '## summary',
+  '## changes',
+  '## validation plan',
+  // add '## rollback plan' here if your team requires it
+];
+```
+
+Section names are matched case-insensitively, so `## Summary` and `## summary` both pass.
+
+### Skip enforcement for certain branches
+
+In `pr-title-guard.yml` and `commit-message-guard.yml`, add an exemption step before the validation step:
+
+```yaml
+- name: Skip for release branches
+  if: startsWith(github.head_ref, 'release/')
+  run: |
+    echo "Release branch detected — skipping format check."
+    exit 0
+```
 
 ## Default policy in this repo
 
