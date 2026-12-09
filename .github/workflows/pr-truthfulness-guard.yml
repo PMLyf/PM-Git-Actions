@@ -1,0 +1,64 @@
+name: PR Truthfulness Guard
+
+# Reusable workflow that cross-checks PR descriptions against the real net diff and commits:
+#   1. Required PR contract sections (Summary, Changes, Validation Plan).
+#   2. Stemmed keyword alignment between substantive commit subjects and the PR body.
+#   3. Ghost-fix detector: verifies tokens claimed as removed/replaced appear on '-' diff lines.
+#   4. Changed-file coverage: flags modified source/config files absent from the PR body.
+#   5. Optional UI demo requirement with comment-only patch awareness.
+
+on:
+  workflow_call:
+    inputs:
+      actions_ref:
+        description: Commit SHA or tag of PMLyf/PM-Git-Actions to load guard sources from.
+        required: false
+        type: string
+        default: 'main'
+      max_covered_files:
+        description: Require per-file mention in the PR body when changed files are at or below this count.
+        required: false
+        type: number
+        default: 15
+      ui_prefixes:
+        description: Optional comma-separated UI path prefixes that require a ## Demo section.
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  pr-truthfulness:
+    name: Validate PR body truthfulness and diff alignment
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch PM-Git-Actions guard engine
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: PMLyf/PM-Git-Actions
+          ref: ${{ inputs.actions_ref }}
+          sparse-checkout: src
+          path: .pm-git-actions-engine
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Run PR truthfulness validator
+        env:
+          INPUT_MAX_COVERED_FILES: ${{ inputs.max_covered_files }}
+          INPUT_UI_PREFIXES: ${{ inputs.ui_prefixes }}
+        run: node .pm-git-actions-engine/src/cli/run-truthfulness.ts
