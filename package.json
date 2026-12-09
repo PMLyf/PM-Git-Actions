@@ -1,0 +1,13 @@
+{
+  "name": "pm-git-actions",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Zero-dependency, second-scale GitHub Actions for Trunk-Based Development, PR governance, and deterministic code quality enforcement.",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts"
+  }
+}
