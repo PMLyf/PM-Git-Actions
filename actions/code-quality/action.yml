@@ -1,0 +1,77 @@
+name: Code Quality Guard
+description: Enforces PR size budgets, cognitive complexity, nesting depth, function length, line hygiene, doc comments, and companion test presence directly on the diff.
+
+inputs:
+  max_product_lines:
+    description: Maximum added product lines per PR.
+    required: false
+    default: '500'
+  max_docs_lines:
+    description: Maximum added lines for docs-only PRs.
+    required: false
+    default: '800'
+  max_cognitive_complexity:
+    description: Maximum Sonar-style cognitive complexity per touched function.
+    required: false
+    default: '8'
+  max_nesting_depth:
+    description: Maximum control-flow nesting depth per touched function.
+    required: false
+    default: '2'
+  max_if_branches:
+    description: Maximum if statements per touched function.
+    required: false
+    default: '2'
+  max_boolean_operators:
+    description: Maximum logical &&/|| operators per touched function.
+    required: false
+    default: '1'
+  max_function_lines:
+    description: Maximum line length per touched non-Composable function.
+    required: false
+    default: '40'
+  max_new_file_lines:
+    description: Maximum lines for a newly created production source file.
+    required: false
+    default: '450'
+  forbid_regex:
+    description: Reject Regex/RegExp/Pattern.compile calls in production source diffs.
+    required: false
+    default: 'false'
+  forbid_untyped_any:
+    description: "Reject untyped ': any' and 'as any' in TypeScript diffs."
+    required: false
+    default: 'true'
+  require_doc_comments:
+    description: Require leading doc comments on touched public/exported functions.
+    required: false
+    default: 'true'
+  require_companion_tests:
+    description: Require a companion test file when a new logic file adds 2+ functions.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node 24
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '24'
+
+    - name: Run code quality and complexity checks
+      shell: bash
+      env:
+        INPUT_MAX_PRODUCT_LINES: ${{ inputs.max_product_lines }}
+        INPUT_MAX_DOCS_LINES: ${{ inputs.max_docs_lines }}
+        INPUT_MAX_COGNITIVE_COMPLEXITY: ${{ inputs.max_cognitive_complexity }}
+        INPUT_MAX_NESTING_DEPTH: ${{ inputs.max_nesting_depth }}
+        INPUT_MAX_IF_BRANCHES: ${{ inputs.max_if_branches }}
+        INPUT_MAX_BOOLEAN_OPERATORS: ${{ inputs.max_boolean_operators }}
+        INPUT_MAX_FUNCTION_LINES: ${{ inputs.max_function_lines }}
+        INPUT_MAX_NEW_FILE_LINES: ${{ inputs.max_new_file_lines }}
+        INPUT_FORBID_REGEX: ${{ inputs.forbid_regex }}
+        INPUT_FORBID_UNTYPED_ANY: ${{ inputs.forbid_untyped_any }}
+        INPUT_REQUIRE_DOC_COMMENTS: ${{ inputs.require_doc_comments }}
+        INPUT_REQUIRE_COMPANION_TESTS: ${{ inputs.require_companion_tests }}
+      run: node "${{ github.action_path }}/../../src/cli/run-code-quality.ts"

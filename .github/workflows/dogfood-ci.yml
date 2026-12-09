@@ -1,0 +1,60 @@
+name: Self-Test and Dogfood Guards
+
+# Runs on every ready PR into develop (and task/** stacks) inside PM-Git-Actions:
+#   1. Executes all unit tests with Node 24's built-in test runner.
+#   2. Dogfoods our own three composite actions (governance, truthfulness, code-quality)
+#      inside ONE job so all checks complete in seconds and bill 1 minute total.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches:
+      - develop
+      - 'task/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-and-dogfood:
+    name: Unit tests and quality guard dogfood gate
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository with full history
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Run unit tests
+        run: npm test
+
+      # Run all three guards even if one fails so the PR author sees every finding in one run.
+      - name: Dogfood PR Governance Guard
+        if: ${{ !cancelled() }}
+        uses: ./actions/pr-governance
+        with:
+          forbid_digits_in_branch: 'true'
+
+      - name: Dogfood PR Truthfulness Guard
+        if: ${{ !cancelled() }}
+        uses: ./actions/pr-truthfulness
+
+      - name: Dogfood Code Quality Guard
+        if: ${{ !cancelled() }}
+        uses: ./actions/code-quality
+        with:
+          forbid_regex: 'true'
