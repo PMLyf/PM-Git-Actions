@@ -1,22 +1,28 @@
 ## Summary
 
-<!-- One paragraph: what problem does this PR solve and why now? -->
+<!-- Explain in 2-4 sentences what problem this PR solves and why now. -->
 
 ## Changes
 
-<!-- List the files or modules changed and what was done in each.
-     The PR body sanity check expects at least one changed directory or module
-     name to appear here so reviewers can orient quickly.
+<!-- List every modified source/config file or module and what changed.
+     PR Truthfulness Guard verifies:
+     1. Every changed source/config file (up to 15) is described here.
+     2. Any backticked token claimed as removed/replaced actually appears on a '-' diff line.
+     3. Substantive commit keywords align with this description.
 
      Example:
-     - src/payments/ — add refund endpoint with idempotency key validation
-     - tests/payments/ — add unit tests for RefundService edge cases
+     - `src/core/branch-validator.ts` - reject legacy `feature/*` branches and AI role owners
+     - `test/branch-validator.test.ts` - add deterministic unit tests for branch edge cases
 -->
 
 ## Validation Plan
 
-<!-- How was this verified? List the exact steps or commands that confirm the change works.
+<!-- List the exact commands executed and their observed pass/fail results.
      Example:
-     - Run `pytest tests/payments/` → all 24 tests pass
-     - Manually trigger the refund flow with a test card → 200 OK response observed
+     - `npm test` -> all unit tests pass
+     - Self-dogfood run -> PR governance, truthfulness, and code quality guards pass
 -->
+
+## Demo
+
+<!-- Optional for non-UI PRs; required when non-comment changes touch configured UI prefixes. -->

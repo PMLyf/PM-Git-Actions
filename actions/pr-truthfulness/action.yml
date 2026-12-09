@@ -1,0 +1,27 @@
+name: PR Truthfulness Guard
+description: Cross-checks PR descriptions against the real net diff and commits to catch ghost-fix removal claims, undocumented file edits, and generic AI summaries.
+
+inputs:
+  max_covered_files:
+    description: Enforce per-file PR body mention when changed source/config files are at or below this count.
+    required: false
+    default: '15'
+  ui_prefixes:
+    description: Optional comma-separated UI path prefixes that require a ## Demo section on non-comment edits.
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node 24
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '24'
+
+    - name: Run PR truthfulness checks
+      shell: bash
+      env:
+        INPUT_MAX_COVERED_FILES: ${{ inputs.max_covered_files }}
+        INPUT_UI_PREFIXES: ${{ inputs.ui_prefixes }}
+      run: node "${{ github.action_path }}/../../src/cli/run-truthfulness.ts"
