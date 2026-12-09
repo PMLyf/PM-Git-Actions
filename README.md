@@ -1,78 +1,98 @@
-# PM Git Actions
+# PM-Git-Actions
 
-Public examples of pull-request governance workflows for teams that want stronger PR hygiene.
+Zero-dependency, second-scale GitHub Actions for **Trunk-Based Development**, **PR governance**, and **deterministic code quality enforcement**.
 
-## What this repo shares
+Designed to guide human contributors and coding agents into small, truthful, readable, well-tested pull requests while keeping GitHub Actions billing to roughly **1 minute per ready PR** (zero minutes on drafts, zero `npm install`, zero build blobs).
 
-Only three workflow concepts are included:
+---
 
-1. PR title guard
-2. PR body summary sanity guard
-3. Commit message format guard
+## Core Design Principles
 
-These are designed to be copied into another repository and customized.
+1. **Trunk-Based Development (Zero `feature/*` branches)**: Short-lived `task/<owner>/<scope>-<short-name>` branches merge directly into `develop`; `develop` promotes into `main` via versioned release PRs.
+2. **Deterministic, Actionable Quality Standards**: Every check uses pure linear-time scanning (zero `Regex` backtracking, zero flaky LLM heuristics) backed by unit tests, emitting clear remediation guidance for both humans and agents.
+3. **Zero Runtime Dependencies**: Runs directly on **Node 24 native TypeScript** (`erasableSyntaxOnly: true`). No `node_modules`, no checked-in minified `dist/*.js` bundles, and no third-party actions.
+4. **Least-Privilege & Supply-Chain Hardening**: Every first-party action (`actions/checkout`, `actions/setup-node`, `actions/github-script`) is pinned by full 40-character commit SHA, inputs flow through `env:` (never shell interpolation), every job sets `timeout-minutes`, and `concurrency` cancels superseded pushes.
+5. **1-Minute Billing Economics**: Composite actions let you stack all three guards inside a single job instead of paying three separate 1-minute minimums.
 
-## Included workflows
+---
 
-- `.github/workflows/pr-title-guard.yml`
-- `.github/workflows/pr-body-sanity-guard.yml`
-- `.github/workflows/commit-message-guard.yml`
+## Available Guards
 
-## Quick use
+| Guard | Composite Action | Reusable Workflow | What It Guards |
+|---|---|---|---|
+| **PR Governance** | `./actions/pr-governance` | `.github/workflows/pr-governance-guard.yml` | Trunk-based branch naming (rejects legacy `feature/*` and AI role owners like `engineer`, `pm`, `agent`), `[category][scope]` PR titles/commits, clean wording without planning-ID tags (`[task:#N]`, `HD-1`, `SF5`), and printable US-English ASCII across metadata, commits, and diffs. |
+| **PR Truthfulness** | `./actions/pr-truthfulness` | `.github/workflows/pr-truthfulness-guard.yml` | Complete PR contracts (`Summary`, `Changes`, `Validation Plan`), commit-to-body summary alignment, verified removal claims (ensuring tokens claimed as removed actually appear on `-` diff lines), per-file change coverage, and `## Demo` sections on substantive UI edits (ignoring comment-only patches). |
+| **Code Quality** | `./actions/code-quality` | `.github/workflows/code-quality-guard.yml` | Focused PR scope (`<= 500` product / `<= 800` docs lines), low cognitive complexity (`<= 8`), shallow nesting (`<= 2`), bounded branching (`<= 2` `if`s, `<= 1` `&&`/`||`), concise functions (`<= 40` lines), modular new files (`<= 450` lines), single-statement lines, clean comments, strict TypeScript typing (no `: any`), optional `Regex` ban, public doc comments, and companion unit tests. |
+| **Docs Auto-Merge** | -- | `.github/workflows/docs-automerge-guard.yml` | Safe rebase auto-merge and bot approval for pure `.md` PRs without checking out PR code, ignoring fork PRs and requiring human review on `.github/**` or `AGENTS.md`. |
 
-1. Copy the three workflow files into your repo under `.github/workflows/`.
-2. Copy `.github/PULL_REQUEST_TEMPLATE.md` — this pre-fills new PRs with the required sections.
-3. Adjust the customization points described below.
+---
 
-## Customization
+## Quick Start (1-Job Composite Adoption, Recommended)
 
-### Change the allowed categories
-
-All three workflows share the same category list. Find the line:
-
-```
-PATTERN='^\[(feat|fix|build|test|docs|ci|refactor|chore)\]...
-```
-
-Edit the `feat|fix|...` alternation to match whatever category vocabulary your team uses.
-
-### Change required PR body sections
-
-In `pr-body-sanity-guard.yml`, find the `requiredSections` array and add, remove, or rename entries:
-
-```js
-const requiredSections = [
-  '## summary',
-  '## changes',
-  '## validation plan',
-  // add '## rollback plan' here if your team requires it
-];
-```
-
-Section names are matched case-insensitively, so `## Summary` and `## summary` both pass.
-
-### Skip enforcement for certain branches
-
-In `pr-title-guard.yml` and `commit-message-guard.yml`, add an exemption step before the validation step:
+Pin to a verified commit SHA of `PMLyf/PM-Git-Actions`:
 
 ```yaml
-- name: Skip for release branches
-  if: startsWith(github.head_ref, 'release/')
-  run: |
-    echo "Release branch detected — skipping format check."
-    exit 0
+name: PR Quality Gate
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+    branches: [develop, 'task/**']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gate:
+    name: PR governance, truthfulness, and code quality
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - uses: PMLyf/PM-Git-Actions/actions/pr-governance@<commit-sha>
+        if: ${{ !cancelled() }}
+
+      - uses: PMLyf/PM-Git-Actions/actions/pr-truthfulness@<commit-sha>
+        if: ${{ !cancelled() }}
+
+      - uses: PMLyf/PM-Git-Actions/actions/code-quality@<commit-sha>
+        if: ${{ !cancelled() }}
 ```
 
-## Default policy in this repo
+---
 
-- PR title must match `[category][scope] description` or `[category] description`
-- PR body must include sections:
-  - `## Summary`
-  - `## Changes`
-  - `## Validation Plan`
-- PR body is checked for basic alignment with commit subjects and changed paths
-- Every commit subject in PR must match bracketed format (merge/revert exempt)
+## Reusable Workflow (`workflow_call`) Adoption
+
+Each guard is also exposed as a standalone reusable workflow:
+
+```yaml
+jobs:
+  code-quality:
+    uses: PMLyf/PM-Git-Actions/.github/workflows/code-quality-guard.yml@<commit-sha>
+    with:
+      actions_ref: '<commit-sha>'
+      max_product_lines: 500
+      forbid_regex: false
+```
+
+---
+
+## Running Tests Locally
+
+Requires **Node 24+**. No `npm install` needed:
+
+```bash
+npm test
+```
 
 ## License
 
-MIT
+MIT -- see [LICENSE](LICENSE).

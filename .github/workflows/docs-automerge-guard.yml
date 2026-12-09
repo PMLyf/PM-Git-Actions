@@ -1,0 +1,126 @@
+name: Docs Auto-Merge Guard
+
+# Hardened reusable workflow for auto-merging Markdown-only PRs targeting a trunk branch.
+#
+# Security guarantees:
+#   - Never checks out or executes PR code (safe to call from pull_request_target).
+#   - Ignores fork PRs completely.
+#   - Refuses bot approval whenever a PR touches governance, CI, or agent-steering paths
+#     (.github/**, AGENTS.md, copilot-instructions.md) so automation cannot self-approve rules.
+#   - Enables REBASE auto-merge before bot approval so GitHub merges cleanly once checks pass.
+
+on:
+  workflow_call:
+    inputs:
+      target_branch:
+        description: Trunk branch eligible for docs-only auto-merge (e.g. develop).
+        required: false
+        type: string
+        default: 'develop'
+      self_check_name:
+        description: Check run name to ignore when verifying all other checks passed.
+        required: false
+        type: string
+        default: 'Auto-merge Markdown-only PRs'
+
+permissions:
+  contents: read
+
+jobs:
+  docs-fastlane:
+    name: Auto-merge Markdown-only PRs
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      # contents: write is required by GraphQL enablePullRequestAutoMerge; no checkout runs.
+      contents: write
+      # pull-requests: write enables auto-merge and approves pure docs PRs.
+      pull-requests: write
+      # checks: read inspects all check runs on the PR head commit.
+      checks: read
+
+    steps:
+      - name: Verify docs-only scope, enable auto-merge, and approve
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        env:
+          TARGET_BRANCH: ${{ inputs.target_branch }}
+          SELF_CHECK_NAME: ${{ inputs.self_check_name }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const targetBranch = process.env.TARGET_BRANCH || 'develop';
+            const selfCheckName = process.env.SELF_CHECK_NAME || 'Auto-merge Markdown-only PRs';
+            const stop = async (msg) => {
+              core.notice(msg);
+              await core.summary.addRaw(msg, true).write();
+            };
+
+            const prNumber = context.payload.pull_request?.number;
+            if (!prNumber) return core.info('No pull_request payload present.');
+
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            if (pr.state !== 'open' || pr.draft || pr.base.ref !== targetBranch) {
+              return core.info(`PR #${prNumber} is closed, draft, or does not target '${targetBranch}'.`);
+            }
+            if (pr.head.repo?.full_name !== `${owner}/${repo}`) {
+              return core.info('Fork PR ignored for security.');
+            }
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: prNumber, per_page: 100,
+            });
+            const paths = files.flatMap((f) => [f.filename, f.previous_filename].filter(Boolean));
+            const nonMarkdown = paths.filter((p) => !p.toLowerCase().endsWith('.md'));
+            if (paths.length === 0 || nonMarkdown.length > 0) {
+              return stop(`Not docs-only (skipped): ${nonMarkdown.slice(0, 5).join(', ') || 'no files'}.`);
+            }
+
+            // Block bot approval on governance or agent-steering Markdown files.
+            const protectedPaths = paths.filter((p) => {
+              const lower = p.toLowerCase();
+              return lower.startsWith('.github/') || lower === 'agents.md' || lower.endsWith('/agents.md');
+            });
+
+            const checkRuns = await github.paginate(github.rest.checks.listForRef, {
+              owner, repo, ref: pr.head.sha, per_page: 100,
+            });
+            const others = checkRuns.filter((c) => c.name !== selfCheckName);
+            if (others.length === 0 || others.some((c) => c.status !== 'completed')) {
+              return stop('Other checks are still running; skipping auto-merge for now.');
+            }
+            const failing = others.filter((c) => !['success', 'skipped', 'neutral'].includes(c.conclusion));
+            if (failing.length > 0) {
+              return stop(`Not all checks passed: ${failing.map((c) => `${c.name} (${c.conclusion})`).join(', ')}.`);
+            }
+
+            try {
+              await github.graphql(
+                `mutation($id: ID!) {
+                  enablePullRequestAutoMerge(input: { pullRequestId: $id, mergeMethod: REBASE }) {
+                    pullRequest { number }
+                  }
+                }`,
+                { id: pr.node_id },
+              );
+            } catch (err) {
+              const msg = err.message || '';
+              if (!msg.toLowerCase().includes('already') && !msg.toLowerCase().includes('clean status')) {
+                throw err;
+              }
+              core.notice(`Auto-merge state unchanged: ${msg}`);
+            }
+
+            if (protectedPaths.length > 0) {
+              return stop(`Governance/policy docs changed (${protectedPaths.slice(0, 5).join(', ')}): human approval required.`);
+            }
+
+            await github.rest.pulls.createReview({
+              owner,
+              repo,
+              pull_number: prNumber,
+              commit_id: pr.head.sha,
+              event: 'APPROVE',
+              body: 'Docs-only PR with all checks passing (docs-automerge-guard).',
+            });
+            await stop('Docs-only PR approved and rebase auto-merge enabled.');

@@ -1,0 +1,124 @@
+name: Code Quality Guard
+
+# Reusable workflow that enforces change-scope and complexity standards directly on PR diffs:
+#   1. PR size budgets (500 product lines / 800 docs lines by default) to encourage stacked PRs.
+#   2. Touched-function cognitive complexity, nesting depth, branch count, boolean chains, length.
+#   3. Line hygiene: single-statement lines, clean comments, strict typing, optional Regex ban.
+#   4. Leading doc-comment check on touched public/exported functions.
+#   5. Companion unit-test file check on newly added logic modules.
+
+on:
+  workflow_call:
+    inputs:
+      actions_ref:
+        description: Commit SHA or tag of PMLyf/PM-Git-Actions to load guard sources from.
+        required: false
+        type: string
+        default: 'main'
+      max_product_lines:
+        description: Maximum added product lines per PR.
+        required: false
+        type: number
+        default: 500
+      max_docs_lines:
+        description: Maximum added lines for docs-only PRs.
+        required: false
+        type: number
+        default: 800
+      max_cognitive_complexity:
+        description: Maximum Sonar-style cognitive complexity per touched function.
+        required: false
+        type: number
+        default: 8
+      max_nesting_depth:
+        description: Maximum control-flow nesting depth per touched function.
+        required: false
+        type: number
+        default: 2
+      max_if_branches:
+        description: Maximum if statements per touched function.
+        required: false
+        type: number
+        default: 2
+      max_boolean_operators:
+        description: Maximum logical &&/|| operators per touched function.
+        required: false
+        type: number
+        default: 1
+      max_function_lines:
+        description: Maximum lines per touched non-Composable function.
+        required: false
+        type: number
+        default: 40
+      max_new_file_lines:
+        description: Maximum lines for a newly created production source file.
+        required: false
+        type: number
+        default: 450
+      forbid_regex:
+        description: Reject Regex/RegExp/Pattern.compile in production source diffs.
+        required: false
+        type: boolean
+        default: false
+      forbid_untyped_any:
+        description: "Reject untyped ': any' and 'as any' in TypeScript diffs."
+        required: false
+        type: boolean
+        default: true
+      require_doc_comments:
+        description: Require leading doc comments on touched public/exported functions.
+        required: false
+        type: boolean
+        default: true
+      require_companion_tests:
+        description: Require a companion test file when a new logic file adds 2+ functions.
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  code-quality:
+    name: Validate code quality and complexity budgets
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout caller repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch PM-Git-Actions guard engine
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: PMLyf/PM-Git-Actions
+          ref: ${{ inputs.actions_ref }}
+          sparse-checkout: src
+          path: .pm-git-actions-engine
+
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Run code quality gate
+        env:
+          INPUT_MAX_PRODUCT_LINES: ${{ inputs.max_product_lines }}
+          INPUT_MAX_DOCS_LINES: ${{ inputs.max_docs_lines }}
+          INPUT_MAX_COGNITIVE_COMPLEXITY: ${{ inputs.max_cognitive_complexity }}
+          INPUT_MAX_NESTING_DEPTH: ${{ inputs.max_nesting_depth }}
+          INPUT_MAX_IF_BRANCHES: ${{ inputs.max_if_branches }}
+          INPUT_MAX_BOOLEAN_OPERATORS: ${{ inputs.max_boolean_operators }}
+          INPUT_MAX_FUNCTION_LINES: ${{ inputs.max_function_lines }}
+          INPUT_MAX_NEW_FILE_LINES: ${{ inputs.max_new_file_lines }}
+          INPUT_FORBID_REGEX: ${{ inputs.forbid_regex }}
+          INPUT_FORBID_UNTYPED_ANY: ${{ inputs.forbid_untyped_any }}
+          INPUT_REQUIRE_DOC_COMMENTS: ${{ inputs.require_doc_comments }}
+          INPUT_REQUIRE_COMPANION_TESTS: ${{ inputs.require_companion_tests }}
+        run: node .pm-git-actions-engine/src/cli/run-code-quality.ts
