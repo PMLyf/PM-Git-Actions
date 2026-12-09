@@ -1,0 +1,83 @@
+name: PR Governance Guard
+
+# Reusable workflow enforcing Trunk-Based Development metadata hygiene in one job:
+#   1. Branch name: task/<owner>/<scope>-<short-name> (no feature/* branches, no AI role owners).
+#   2. PR title & commit subjects: [category][scope] short description (no planning IDs).
+#   3. Character encoding: printable US-English ASCII across title, body, commits, and diff.
+#
+# Cost model: packs all four second-scale checks into one job so GitHub bills 1 minute total
+# instead of 4 separate 1-minute minimums. Skips draft PRs automatically.
+
+on:
+  workflow_call:
+    inputs:
+      actions_ref:
+        description: Commit SHA or tag of PMLyf/PM-Git-Actions to load guard sources from.
+        required: false
+        type: string
+        default: 'main'
+      categories:
+        description: Comma-separated allowed bracketed commit/PR categories.
+        required: false
+        type: string
+        default: 'feat,fix,build,test,docs,ci,refactor,perf,revert,release'
+      forbid_digits_in_branch:
+        description: Reject all digits inside task/<owner>/<scope>-<short-name>.
+        required: false
+        type: boolean
+        default: false
+      forbid_planning_ids:
+        description: Reject [task:#N], [no-task], HD-N, SFN tags in PR titles and commits.
+        required: false
+        type: boolean
+        default: true
+      check_diff_ascii:
+        description: Scan added (+) diff lines for printable US-English ASCII compliance.
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-governance:
+    name: Validate trunk branch, commits, title, and ASCII
+    # Skip draft PRs; callers should include ready_for_review in pull_request.types.
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    # Bound runner cost: second-scale check should never hang past 3 minutes.
+    timeout-minutes: 3
+    permissions:
+      # contents: read - git checkout, git log, and git diff only. No write access.
+      contents: read
+
+    steps:
+      # Full history is required so git log base..head and git diff base...head see every commit.
+      - name: Checkout caller repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      # Sparse-checkout only src/ from PM-Git-Actions into an untracked folder outside git diff.
+      - name: Fetch PM-Git-Actions guard engine
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: PMLyf/PM-Git-Actions
+          ref: ${{ inputs.actions_ref }}
+          sparse-checkout: src
+          path: .pm-git-actions-engine
+
+      # Node 24 runs strict TypeScript natively with zero npm install and zero build step.
+      - name: Set up Node 24
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '24'
+
+      - name: Run consolidated PR governance gate
+        env:
+          INPUT_CATEGORIES: ${{ inputs.categories }}
+          INPUT_FORBID_DIGITS_IN_BRANCH: ${{ inputs.forbid_digits_in_branch }}
+          INPUT_FORBID_PLANNING_IDS: ${{ inputs.forbid_planning_ids }}
+          INPUT_CHECK_DIFF_ASCII: ${{ inputs.check_diff_ascii }}
+        run: node .pm-git-actions-engine/src/cli/run-governance.ts

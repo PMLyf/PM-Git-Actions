@@ -1,0 +1,39 @@
+name: PR Governance Guard
+description: Enforces Trunk-Based branch names (no feature/*), bracketed PR titles and commits, anti-planning-ID wording, and US-English ASCII encoding in one fast step.
+
+inputs:
+  categories:
+    description: Comma-separated allowed bracketed categories.
+    required: false
+    default: 'feat,fix,build,test,docs,ci,refactor,perf,revert,release'
+  forbid_digits_in_branch:
+    description: Reject all digits in task/<owner>/<scope>-<short-name> branch names.
+    required: false
+    default: 'false'
+  forbid_planning_ids:
+    description: Reject task/finding/decision IDs ([task:#N], [no-task], HD-N, SFN) in titles and commits.
+    required: false
+    default: 'true'
+  check_diff_ascii:
+    description: Also verify all added (+) diff lines use printable US-English ASCII.
+    required: false
+    default: 'true'
+
+runs:
+  using: composite
+  steps:
+    # Node 24 executes strict TypeScript natively with zero build step and zero third-party packages.
+    - name: Set up Node 24
+      uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      with:
+        node-version: '24'
+
+    - name: Run PR governance checks
+      shell: bash
+      env:
+        # Pass every input through env so untrusted values are never interpolated into shell text.
+        INPUT_CATEGORIES: ${{ inputs.categories }}
+        INPUT_FORBID_DIGITS_IN_BRANCH: ${{ inputs.forbid_digits_in_branch }}
+        INPUT_FORBID_PLANNING_IDS: ${{ inputs.forbid_planning_ids }}
+        INPUT_CHECK_DIFF_ASCII: ${{ inputs.check_diff_ascii }}
+      run: node "${{ github.action_path }}/../../src/cli/run-governance.ts"
